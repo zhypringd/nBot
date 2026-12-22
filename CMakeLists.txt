@@ -32,4 +32,4 @@ setup_geode_mod(${PROJECT_NAME})
 
 CPMAddPackage("gh:matcool/gd-imgui-cocos#1ed2f93")
 
-target_link_libraries(${PROJECT_NAME} imgui-cocos) 
+target_link_libraries(${PROJECT_NAME} imgui-cocos)
