@@ -1,11 +1,13 @@
-#include <Geode/Geode.hpp>
-#include <Geode/modify/MenuLayer.hpp>
-#include <Geode/modify/PauseLayer.hpp>
-#include <Geode/modify/CheckpointObject.hpp>
-#include <Geode/modify/GJBaseGameLayer.hpp>
-#include <Geode/modify/PlayLayer.hpp>
-#include <Geode/ui/BasedButtonSprite.hpp>
-#include <imgui-cocos.hpp>
+
+#include &lt;Geode/Geode.hpp&gt;
+#include &lt;Geode/modify/MenuLayer.hpp&gt;
+#include &lt;Geode/modify/PauseLayer.hpp&gt;
+#include &lt;Geode/modify/CheckpointObject.hpp&gt;
+#include &lt;Geode/modify/GJBaseGameLayer.hpp&gt;
+#include &lt;Geode/modify/PlayLayer.hpp&gt;
+#include &lt;Geode/ui/BasedButtonSprite.hpp&gt;
+#include &lt;imgui-cocos.hpp&gt;
+#include &lt;filesystem&gt;
 #include "core.hpp"
 #include "nbot_ui.hpp"
 
@@ -27,7 +29,7 @@ static void openNBot() {
 
 // Close nBot and restore normal game input.
 static void closeNBot() {
-    g_state.open = true;
+    g_state.open = false;
 
     ImGuiCocos::get().setVisible(false);
 
@@ -44,7 +46,7 @@ static void restartLevel() {
         return;
 
     if (auto scene = CCDirector::get()->getRunningScene()) {
-        if (auto pause = scene->getChildByType<PauseLayer>(0))
+        if (auto pause = scene->getChildByType&lt;PauseLayer&gt;(0))
             pause->onResume(nullptr);
     }
 
@@ -65,7 +67,10 @@ $on_mod(Loaded) {
 
         std::error_code ec;
 
-        if (std::filesystem::exists(font, ec)) {
+        // Convert Geode Path to std::filesystem::path.
+        if (std::filesystem::exists(
+            std::filesystem::path(font.string()), ec
+        )) {
             ImGui::GetIO().Fonts->AddFontFromFileTTF(
                 font.string().c_str(), 48.f
             );
@@ -173,7 +178,7 @@ class $modify(GJBaseGameLayer) {
 class $modify(PlayLayer) {
     void storeCheckpoint(CheckpointObject* checkpoint) {
         if (checkpoint) {
-            auto fields = static_cast<NBotCheckpoint*>(
+            auto fields = static_cast&lt;NBotCheckpoint*&gt;(
                 checkpoint
             )->m_fields.self();
 
@@ -188,7 +193,7 @@ class $modify(PlayLayer) {
         PlayLayer::loadFromCheckpoint(checkpoint);
 
         if (checkpoint) {
-            auto fields = static_cast<NBotCheckpoint*>(
+            auto fields = static_cast&lt;NBotCheckpoint*&gt;(
                 checkpoint
             )->m_fields.self();
 
