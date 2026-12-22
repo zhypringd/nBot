@@ -1,12 +1,15 @@
+
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/CheckpointObject.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/CCScheduler.hpp>
 #include <Geode/ui/BasedButtonSprite.hpp>
 #include <imgui-cocos.hpp>
 #include <filesystem>
+#include <chrono>
 #include "core.hpp"
 #include "nbot_ui.hpp"
 
@@ -279,3 +282,44 @@ class $modify(NBotPauseLayer, PauseLayer) {
         openNBot();
     }
 };
+
+// Fixed-rate scheduler integration adapted from xdBot's scheduler approach.
+// The toggle is intentionally active only during macro recording/playback,
+// matching the source project's original activation model.
+static float g_tpsRemainder = 0.f;
+
+class $modify(NBotScheduler, CCScheduler) {
+    void update(float dt) {
+        const auto mode = nbot::Engine::get().mode();
+        const bool macroActive =
+            mode == nbot::Mode::Recording ||
+            mode == nbot::Mode::Playing;
+
+        if (!g_state.tpsBypass || !macroActive) {
+            g_tpsRemainder = 0.f;
+            CCScheduler::update(dt);
+            return;
+        }
+
+        constexpr int fixedTps = 240;
+        constexpr float step = 1.f / static_cast<float>(fixedTps);
+        const auto start = std::chrono::steady_clock::now();
+        int steps = static_cast<int>((dt + g_tpsRemainder) / step);
+        int executed = 0;
+
+        for (; executed < steps; ++executed) {
+            CCScheduler::update(step);
+
+            // Keep the same per-frame work budget used by the source
+            // implementation so a slow device does not spiral into catch-up.
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            if (elapsed > std::chrono::duration<double, std::milli>(33.333)) {
+                ++executed;
+                break;
+            }
+        }
+
+        g_tpsRemainder += dt - step * static_cast<float>(executed);
+    }
+};
+
