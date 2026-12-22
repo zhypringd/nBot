@@ -1,10 +1,11 @@
 #pragma once
 #include "../shared/nbm.hpp"
 #include <filesystem>
+#include <future>
 
 namespace nbot {
 
-enum class Mode { Idle, Recording, Playing };
+enum class Mode { Idle, Recording, Loading, Playing };
 
 class Engine {
 public:
@@ -12,6 +13,8 @@ public:
     void setDirectory(std::filesystem::path dir);
     bool record(const std::string& name);
     bool play(const std::string& name);
+    bool requestPlay(const std::string& name); // decode on a worker thread
+    bool pollPlay(); // install the decoded macro on the game/UI thread
     void stop();  // saves if recording
     bool save();
     std::vector<std::string> list() const;
@@ -29,6 +32,8 @@ public:
     void setLevel(int id) { m_macro.levelId = id; }
 
 private:
+    struct LoadResult { nbm::Macro macro; std::string error; bool ok = false; };
+    std::future<LoadResult> m_load;
     std::filesystem::path path(const std::string& name) const;
     std::filesystem::path m_dir;
     std::string m_name, m_status;
