@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <chrono>
 
 namespace nbot {
 namespace fs = std::filesystem;
@@ -62,6 +63,48 @@ bool Engine::play(const std::string& name) {
     return true;
 }
 
+bool Engine::requestPlay(const std::string& name) {
+    // Keep at most one decoder worker alive; never block the UI waiting for it.
+    if (m_load.valid()) return false;
+    stop();
+    if (m_dir.empty()) { m_status = "Macro directory is unavailable"; return false; }
+    const auto file = path(name);
+    m_mode = Mode::Loading;
+    m_status = "Loading macro...";
+    m_load = std::async(std::launch::async, [file]() -> LoadResult {
+        LoadResult result;
+        std::ifstream in(file, std::ios::binary | std::ios::ate);
+        if (!in) { result.error = "Macro not found"; return result; }
+        const auto size = static_cast<std::streamoff>(in.tellg());
+        if (size < 0 || size > 32 * 1024 * 1024) { result.error = "File too large"; return result; }
+        std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
+        in.seekg(0);
+        if (!in.read(reinterpret_cast<char*>(data.data()), size)) { result.error = "Read failed"; return result; }
+        result.ok = nbm::decode(data, result.macro, result.error);
+        return result;
+    });
+    return true;
+}
+
+bool Engine::pollPlay() {
+    if (!m_load.valid()) return false;
+    if (m_load.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    auto result = m_load.get();
+    // Stop may have been pressed while the worker was decoding. Discard its result.
+    if (m_mode != Mode::Loading) return false;
+    if (!result.ok) {
+        m_mode = Mode::Idle;
+        m_status = result.error.empty() ? "Macro load failed" : result.error;
+        return false;
+    }
+    m_macro = std::move(result.macro);
+    m_index = 0;
+    m_frame = 0;
+    m_mode = Mode::Playing;
+    m_status = "Playing: enter or restart the level";
+    return true;
+}
+
 bool Engine::save() {
     if (m_mode != Mode::Recording || m_macro.events.empty()) return false;
     auto data = nbm::encode(m_macro);
@@ -74,7 +117,8 @@ bool Engine::save() {
 
 void Engine::stop() {
     if (m_mode == Mode::Recording) save();
-    m_mode = Mode::Idle;
+    if (m_mode != Mode::Loading) m_mode = Mode::Idle;
+    else m_mode = Mode::Idle;
 }
 
 std::vector<std::string> Engine::list() const {
