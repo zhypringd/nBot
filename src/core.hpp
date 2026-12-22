@@ -1,37 +1,48 @@
 #pragma once
-#include <cstdint>
-#include <string>
-#include <vector>
+#include "../shared/nbm.hpp"
+#include <filesystem>
+#include <future>
 
-// Platform-independent .nbm format and analyzer. No Geode or OS headers.
-namespace nbm {
+namespace nbot {
 
-struct Event {
-    std::uint32_t frame;
-    std::uint8_t button;  // 1 jump, 2 left, 3 right
-    std::uint8_t player;  // 1 or 2
-    bool down;
-    bool operator==(const Event&) const = default;
+enum class Mode { Idle, Recording, Loading, Playing };
+
+class Engine {
+public:
+    static Engine& get();
+    void setDirectory(std::filesystem::path dir);
+    bool record(const std::string& name);
+    bool play(const std::string& name);
+    bool requestPlay(const std::string& name); // decode on a worker thread
+    bool pollPlay(); // install the decoded macro on the game/UI thread
+    void stop();  // saves if recording
+    bool save();
+    std::vector<std::string> list() const;
+    bool inspect(const std::string& name, nbm::Macro& out);
+
+    // game hooks
+    void onInput(std::uint32_t frame, int button, bool player1, bool down);
+    void onReset(std::uint32_t frame);
+    bool next(std::uint32_t frame, nbm::Event& out);
+
+    Mode mode() const { return m_mode; }
+    std::uint32_t frame() const { return m_frame; }
+    std::size_t inputs() const { return m_macro.events.size(); }
+    std::string const& status() const { return m_status; }
+    void setLevel(int id) { m_macro.levelId = id; }
+
+private:
+    struct LoadResult { nbm::Macro macro; std::string error; bool ok = false; };
+    std::future<LoadResult> m_load;
+    std::filesystem::path path(const std::string& name) const;
+    std::filesystem::path m_dir;
+    std::string m_name, m_status;
+    nbm::Macro m_macro;
+    Mode m_mode = Mode::Idle;
+    std::size_t m_index = 0;
+    std::uint32_t m_frame = 0;
 };
 
-struct Macro {
-    std::uint32_t tps = 240;
-    std::uint32_t gameVersion = 22091;
-    std::int32_t levelId = 0;
-    std::vector<Event> events;
-};
-
-struct Report {
-    std::size_t presses = 0, releases = 0;
-    std::size_t outOfOrder = 0, duplicatePresses = 0, orphanReleases = 0, unreleased = 0;
-    bool clean() const { return !outOfOrder && !duplicatePresses && !orphanReleases && !unreleased; }
-};
-
-constexpr std::size_t kMaxEvents = 2'000'000;
-
-std::vector<std::uint8_t> encode(const Macro& m);
-// Returns false and sets error on bad input; out is only written on success.
-bool decode(const std::vector<std::uint8_t>& data, Macro& out, std::string& error);
-Report analyze(const Macro& m);
+std::string cleanName(const std::string& name);
 
 }
