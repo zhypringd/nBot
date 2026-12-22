@@ -1,13 +1,12 @@
-
-#include &lt;Geode/Geode.hpp&gt;
-#include &lt;Geode/modify/MenuLayer.hpp&gt;
-#include &lt;Geode/modify/PauseLayer.hpp&gt;
-#include &lt;Geode/modify/CheckpointObject.hpp&gt;
-#include &lt;Geode/modify/GJBaseGameLayer.hpp&gt;
-#include &lt;Geode/modify/PlayLayer.hpp&gt;
-#include &lt;Geode/ui/BasedButtonSprite.hpp&gt;
-#include &lt;imgui-cocos.hpp&gt;
-#include &lt;filesystem&gt;
+#include <Geode/Geode.hpp>
+#include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/PauseLayer.hpp>
+#include <Geode/modify/CheckpointObject.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
+#include <Geode/ui/BasedButtonSprite.hpp>
+#include <imgui-cocos.hpp>
+#include <filesystem>
 #include "core.hpp"
 #include "nbot_ui.hpp"
 
@@ -16,7 +15,6 @@ using namespace geode::prelude;
 static nbot::State g_state;
 static bool g_injecting = false;
 
-// Open nBot and block game input while the menu is visible.
 static void openNBot() {
     g_state.open = true;
 
@@ -27,7 +25,6 @@ static void openNBot() {
     ImGuiCocos::get().setVisible(true);
 }
 
-// Close nBot and restore normal game input.
 static void closeNBot() {
     g_state.open = false;
 
@@ -38,7 +35,6 @@ static void closeNBot() {
     );
 }
 
-// Restart the level after Record/Play.
 static void restartLevel() {
     auto play = PlayLayer::get();
 
@@ -46,7 +42,7 @@ static void restartLevel() {
         return;
 
     if (auto scene = CCDirector::get()->getRunningScene()) {
-        if (auto pause = scene->getChildByType&lt;PauseLayer&gt;(0))
+        if (auto pause = scene->getChildByType<PauseLayer>(0))
             pause->onResume(nullptr);
     }
 
@@ -61,13 +57,11 @@ $on_mod(Loaded) {
     );
 
     ImGuiCocos::get().setup([] {
-        // Load Poppins font.
         auto font = Mod::get()->getResourcesDir()
             / "Poppins-Medium.ttf";
 
         std::error_code ec;
 
-        // Convert Geode Path to std::filesystem::path.
         if (std::filesystem::exists(
             std::filesystem::path(font.string()), ec
         )) {
@@ -132,8 +126,6 @@ class $modify(NBotCheckpoint, CheckpointObject) {
 class $modify(GJBaseGameLayer) {
     void handleButton(bool down, int button, bool isPlayer1) {
         if (PlayLayer::get() && !g_injecting) {
-
-            // Ignore player input during playback.
             if (nbot::Engine::get().mode() == nbot::Mode::Playing)
                 return;
 
@@ -178,7 +170,7 @@ class $modify(GJBaseGameLayer) {
 class $modify(PlayLayer) {
     void storeCheckpoint(CheckpointObject* checkpoint) {
         if (checkpoint) {
-            auto fields = static_cast&lt;NBotCheckpoint*&gt;(
+            auto fields = static_cast<NBotCheckpoint*>(
                 checkpoint
             )->m_fields.self();
 
@@ -193,7 +185,7 @@ class $modify(PlayLayer) {
         PlayLayer::loadFromCheckpoint(checkpoint);
 
         if (checkpoint) {
-            auto fields = static_cast&lt;NBotCheckpoint*&gt;(
+            auto fields = static_cast<NBotCheckpoint*>(
                 checkpoint
             )->m_fields.self();
 
