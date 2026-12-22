@@ -51,6 +51,25 @@ bool Engine::inspect(const std::string& name, nbm::Macro& out) {
     return nbm::decode(data, out, m_status);
 }
 
+bool Engine::saveMacro(const std::string& name, const nbm::Macro& macro) {
+    if (m_dir.empty() || macro.events.size() > nbm::kMaxEvents) {
+        m_status = "Cannot save macro: invalid directory or event count";
+        return false;
+    }
+    // Keep event order deterministic after frame edits.
+    nbm::Macro copy = macro;
+    std::stable_sort(copy.events.begin(), copy.events.end(), [](const auto& a, const auto& b) {
+        return a.frame < b.frame;
+    });
+    const auto data = nbm::encode(copy);
+    std::ofstream out(path(name), std::ios::binary | std::ios::trunc);
+    if (!out) { m_status = "Could not open macro for writing"; return false; }
+    out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    out.close();
+    m_status = out ? "Saved edited macro " + cleanName(name) + ".nbm" : "Save failed";
+    return static_cast<bool>(out);
+}
+
 bool Engine::play(const std::string& name) {
     stop();
     nbm::Macro m;
