@@ -9,189 +9,43 @@
 #include "core.hpp"
 #include "nbot_ui.hpp"
 
-#ifdef GEODE_IS_WINDOWS
-#include <Windows.h>
-#endif
-
 using namespace geode::prelude;
 
 static nbot::State g_state;
 static bool g_injecting = false;
 
-// ================================
-// NEW MENU CONTROLS
-// ================================
+// Open nBot and block game input while the menu is visible.
+static void openNBot() {
+    g_state.open = true;
 
-static void toggleNBotMenu() {
-    auto& imgui = ImGuiCocos::get();
-    imgui.setVisible(!imgui.isVisible());
+    ImGuiCocos::get().setInputMode(
+        ImGuiCocos::InputMode::Blocking
+    );
+
+    ImGuiCocos::get().setVisible(true);
 }
 
-class NBotMenuControl : public CCLayer {
-protected:
-#ifdef GEODE_IS_ANDROID
-    CCLabelBMFont* m_button = nullptr;
-    CCPoint m_touchStart;
-    CCPoint m_buttonStart;
-    bool m_dragging = false;
-#endif
+// Close nBot and restore normal game input.
+static void closeNBot() {
+    g_state.open = true;
 
-#ifdef GEODE_IS_WINDOWS
-    bool m_tabHeld = false;
-#endif
+    ImGuiCocos::get().setVisible(false);
 
-    bool init() override {
-        if (!CCLayer::init())
-            return false;
-
-#ifdef GEODE_IS_ANDROID
-        auto size = CCDirector::sharedDirector()->getWinSize();
-
-        m_button = CCLabelBMFont::create(
-            "nBot", "bigFont.fnt"
-        );
-
-        m_button->setScale(0.55f);
-        m_button->setPosition(
-            ccp(size.width - 35.f, size.height / 2.f)
-        );
-
-        m_button->setOpacity(220);
-        this->addChild(m_button);
-
-        this->setTouchEnabled(true);
-        this->setTouchPriority(-500);
-        this->setTouchMode(kCCTouchesOneByOne);
-#endif
-
-        this->scheduleUpdate();
-        return true;
-    }
-
-public:
-    static NBotMenuControl* create() {
-        auto ret = new NBotMenuControl();
-
-        if (ret && ret->init()) {
-            ret->autorelease();
-            return ret;
-        }
-
-        CC_SAFE_DELETE(ret);
-        return nullptr;
-    }
-
-    void update(float dt) override {
-        CCLayer::update(dt);
-
-#ifdef GEODE_IS_WINDOWS
-        bool held = (GetAsyncKeyState(VK_TAB) & 0x8000) != 0;
-
-        if (held && !m_tabHeld) {
-            toggleNBotMenu();
-        }
-
-        m_tabHeld = held;
-#endif
-    }
-
-#ifdef GEODE_IS_ANDROID
-    bool ccTouchBegan(
-        CCTouch* touch,
-        CCEvent* event
-    ) override {
-        if (!m_button)
-            return false;
-
-        auto pos = touch->getLocation();
-
-        if (!m_button->boundingBox().containsPoint(pos))
-            return false;
-
-        m_touchStart = pos;
-        m_buttonStart = m_button->getPosition();
-        m_dragging = false;
-
-        return true;
-    }
-
-    void ccTouchMoved(
-        CCTouch* touch,
-        CCEvent* event
-    ) override {
-        auto pos = touch->getLocation();
-        auto delta = ccpSub(pos, m_touchStart);
-
-        if (ccpLength(delta) > 8.f)
-            m_dragging = true;
-
-        if (m_dragging) {
-            auto size =
-                CCDirector::sharedDirector()->getWinSize();
-
-            auto next = ccpAdd(m_buttonStart, delta);
-
-            next.x = std::max(
-                25.f, std::min(size.width - 25.f, next.x)
-            );
-
-            next.y = std::max(
-                20.f, std::min(size.height - 20.f, next.y)
-            );
-
-            m_button->setPosition(next);
-        }
-    }
-
-    void ccTouchEnded(
-        CCTouch* touch,
-        CCEvent* event
-    ) override {
-        if (!m_dragging)
-            toggleNBotMenu();
-    }
-
-    void ccTouchCancelled(
-        CCTouch* touch,
-        CCEvent* event
-    ) override {
-        m_dragging = false;
-    }
-#endif
-};
-
-static void addMenuControl(CCNode* parent) {
-    if (!parent)
-        return;
-
-    if (parent->getChildByID("nbot-menu-control"))
-        return;
-
-    auto control = NBotMenuControl::create();
-
-    if (control) {
-        control->setID("nbot-menu-control");
-        parent->addChild(control, 10000);
-    }
+    ImGuiCocos::get().setInputMode(
+        ImGuiCocos::InputMode::Default
+    );
 }
 
-// ================================
-// ORIGINAL NBOT CODE
-// ================================
-
+// Restart the level after Record/Play.
 static void restartLevel() {
     auto play = PlayLayer::get();
 
     if (!play)
         return;
 
-    if (auto scene =
-        CCDirector::get()->getRunningScene()) {
-
-        if (auto pause =
-            scene->getChildByType<PauseLayer>(0)) {
+    if (auto scene = CCDirector::get()->getRunningScene()) {
+        if (auto pause = scene->getChildByType<PauseLayer>(0))
             pause->onResume(nullptr);
-        }
     }
 
     play->resetLevelFromStart();
@@ -204,15 +58,28 @@ $on_mod(Loaded) {
         ) / "macros"
     );
 
-    ImGuiCocos::get().setup([] {}).draw([] {
+    ImGuiCocos::get().setup([] {
+        // Load Poppins font.
+        auto font = Mod::get()->getResourcesDir()
+            / "Poppins-Medium.ttf";
+
+        std::error_code ec;
+
+        if (std::filesystem::exists(font, ec)) {
+            ImGui::GetIO().Fonts->AddFontFromFileTTF(
+                font.string().c_str(), 48.f
+            );
+        }
+
+    }).draw([] {
         nbot::Draw(g_state);
 
         if (g_state.restart) {
             g_state.restart = false;
 
-            if (PlayLayer::get()) {
-                ImGuiCocos::get().setVisible(false);
+            closeNBot();
 
+            if (PlayLayer::get()) {
                 queueInMainThread([] {
                     restartLevel();
                 });
@@ -220,16 +87,17 @@ $on_mod(Loaded) {
         }
 
         if (!g_state.open) {
-            g_state.open = true;
-            ImGuiCocos::get().setVisible(false);
+            closeNBot();
         }
     });
 
-    ImGuiCocos::get().setVisible(false);
+    closeNBot();
 }
 
+// Save player physics with practice checkpoints.
 struct PlayerSnapshot {
-    double yVelocity = 0, xVelocity = 0;
+    double yVelocity = 0;
+    double xVelocity = 0;
     bool valid = false;
 
     void save(PlayerObject* p) {
@@ -257,14 +125,11 @@ class $modify(NBotCheckpoint, CheckpointObject) {
 };
 
 class $modify(GJBaseGameLayer) {
-    void handleButton(
-        bool down,
-        int button,
-        bool isPlayer1
-    ) {
+    void handleButton(bool down, int button, bool isPlayer1) {
         if (PlayLayer::get() && !g_injecting) {
-            if (nbot::Engine::get().mode()
-                == nbot::Mode::Playing)
+
+            // Ignore player input during playback.
+            if (nbot::Engine::get().mode() == nbot::Mode::Playing)
                 return;
 
             nbot::Engine::get().onInput(
@@ -280,10 +145,7 @@ class $modify(GJBaseGameLayer) {
         );
     }
 
-    void processQueuedButtons(
-        float dt,
-        bool clearInputQueue
-    ) {
+    void processQueuedButtons(float dt, bool clearInputQueue) {
         if (PlayLayer::get()) {
             nbm::Event e{};
 
@@ -308,28 +170,12 @@ class $modify(GJBaseGameLayer) {
     }
 };
 
-class $modify(NBotPlayLayer, PlayLayer) {
-    bool init(
-        GJGameLevel* level,
-        bool useReplay,
-        bool dontCreateObjects
-    ) {
-        if (!PlayLayer::init(
-            level, useReplay, dontCreateObjects
-        ))
-            return false;
-
-        // NEW: Enable menu controls during gameplay.
-        addMenuControl(this);
-
-        return true;
-    }
-
+class $modify(PlayLayer) {
     void storeCheckpoint(CheckpointObject* checkpoint) {
         if (checkpoint) {
-            auto fields =
-                static_cast<NBotCheckpoint*>(checkpoint)
-                    ->m_fields.self();
+            auto fields = static_cast<NBotCheckpoint*>(
+                checkpoint
+            )->m_fields.self();
 
             fields->one.save(m_player1);
             fields->two.save(m_player2);
@@ -342,9 +188,9 @@ class $modify(NBotPlayLayer, PlayLayer) {
         PlayLayer::loadFromCheckpoint(checkpoint);
 
         if (checkpoint) {
-            auto fields =
-                static_cast<NBotCheckpoint*>(checkpoint)
-                    ->m_fields.self();
+            auto fields = static_cast<NBotCheckpoint*>(
+                checkpoint
+            )->m_fields.self();
 
             fields->one.load(m_player1);
             fields->two.load(m_player2);
@@ -370,29 +216,24 @@ class $modify(NBotPlayLayer, PlayLayer) {
     }
 
     void onQuit() {
+        closeNBot();
         nbot::Engine::get().stop();
         PlayLayer::onQuit();
     }
 };
 
+// Main menu button.
 class $modify(NBotMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init())
             return false;
 
-        // NEW: Enable menu controls in main menu.
-        addMenuControl(this);
-
-        if (auto menu = this->getChildByID(
-            "bottom-menu"
-        )) {
+        if (auto menu = this->getChildByID("bottom-menu")) {
             menu->addChild(
                 CCMenuItemSpriteExtra::create(
                     ButtonSprite::create("nBot"),
                     this,
-                    menu_selector(
-                        NBotMenuLayer::onNBot
-                    )
+                    menu_selector(NBotMenuLayer::onNBot)
                 )
             );
 
@@ -403,40 +244,41 @@ class $modify(NBotMenuLayer, MenuLayer) {
     }
 
     void onNBot(CCObject*) {
-        ImGuiCocos::get().setVisible(true);
+        openNBot();
     }
 };
 
+// Pause menu button.
 class $modify(NBotPauseLayer, PauseLayer) {
     void customSetup() {
         PauseLayer::customSetup();
 
-        if (auto menu = this->getChildByID(
-            "left-button-menu"
-        )) {
-            auto sprite = CircleButtonSprite::create(
-                CCLabelBMFont::create(
-                    "nBot", "bigFont.fnt"
-                ),
+        auto size = CCDirector::get()->getWinSize();
+        auto menu = CCMenu::create();
+
+        menu->setPosition({0.f, 0.f});
+        menu->setID("nbot-menu"_spr);
+
+        auto button = CCMenuItemSpriteExtra::create(
+            CircleButtonSprite::create(
+                CCLabelBMFont::create("nBot", "bigFont.fnt"),
                 CircleBaseColor::Green,
                 CircleBaseSize::Small
-            );
+            ),
+            this,
+            menu_selector(NBotPauseLayer::onNBot)
+        );
 
-            menu->addChild(
-                CCMenuItemSpriteExtra::create(
-                    sprite,
-                    this,
-                    menu_selector(
-                        NBotPauseLayer::onNBot
-                    )
-                )
-            );
+        button->setPosition({
+            size.width - 36.f,
+            size.height * .47f
+        });
 
-            menu->updateLayout();
-        }
+        menu->addChild(button);
+        this->addChild(menu, 100);
     }
 
     void onNBot(CCObject*) {
-        ImGuiCocos::get().setVisible(true);
+        openNBot();
     }
 };
